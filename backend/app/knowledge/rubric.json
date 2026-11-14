@@ -25,6 +25,16 @@
     {"id": "maths_reasoning", "label": "Everyday maths and explaining"},
     {"id": "feedback", "label": "Feedback and questioning"}
   ],
+  "_visit_focuses_about": "What a mentor can choose to look at in one visit. Each focus is a set of need areas, so any state checklist maps to it (every item has a need area). 'general' covers the whole checklist.",
+  "visit_focuses": [
+    {"id": "general", "label": "General visit", "need_areas": []},
+    {"id": "talk_print", "label": "Talk, stories and print", "need_areas": ["oral_language"]},
+    {"id": "reading_writing", "label": "Reading and writing", "need_areas": ["early_reading", "writing"]},
+    {"id": "early_maths", "label": "Early maths", "need_areas": ["concrete_maths", "maths_reasoning"]},
+    {"id": "every_child", "label": "Every child takes part", "need_areas": ["inclusion"]},
+    {"id": "learning_by_doing", "label": "Learning by doing", "need_areas": ["active_learning"]},
+    {"id": "questions_feedback", "label": "Questions and feedback", "need_areas": ["feedback"]}
+  ],
   "items": [
     {
       "id": "play_based",

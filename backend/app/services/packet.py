@@ -115,6 +115,9 @@ an existing part of the lesson. follow_up_check should let the next mentor see w
   - Quote the priority item's answer in evidence. In english_gloss, add one short sentence naming the reasons \
 given for the other weak items, so the mentor can pick them up at a later visit.
   - Never suggest something the answers show the teacher already does.
+- If a visit focus is given, pick priority_rubric_item from its need areas or from the areas the mentor also \
+rated outside it. Go beyond them only if the notes show something clearly more urgent, and then say why in \
+english_gloss.
 - If the coaching history says why the last focus fell short, check the notes for whether that has changed \
 (e.g. materials now in class) and build on it.
 - drivers are for the block officer's support planning, never shown to the teacher. For each item rated partly or \
@@ -143,6 +146,11 @@ def visit_prompt(visit):
         lines.append(f"Grades sitting together in this class: {grades} (multi-grade)")
     if visit.get("children_present"):
         lines.append(f"Children present: {visit['children_present']}")
+    focus = visit.get("visit_focus")
+    if focus:
+        lines.append(f"Visit focus chosen by the mentor: {focus['label']} (need areas: {', '.join(focus['need_areas'])})")
+        if focus["widened"]:
+            lines.append(f"The mentor also rated items outside the focus, in: {', '.join(focus['widened'])}")
     lines += ["", "Rubric taps:"]
     for item_id, rating in visit.get("rubric", {}).items():
         if item_id in items:

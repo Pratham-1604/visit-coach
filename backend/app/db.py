@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS visits (
     rubric_json TEXT,                  -- {item_id: 'yes' | 'partly' | 'no'}
     typed_note TEXT,
     probes_json TEXT,                  -- [{item_id, question, answer, source}]: answers to "why?" questions
+    visit_focus TEXT,                  -- the focus the mentor chose (rubric.json visit_focuses); NULL = general
     mentor_name TEXT,                  -- who visited: the logged-in mentor's name
     children_present INTEGER,          -- children in class that day
     grades_together TEXT,              -- JSON list of grades sitting together, e.g. [1, 2]
@@ -155,7 +156,8 @@ ADDED_COLUMNS = [
     ("visits", "grades_together", "TEXT"),
     ("users", "state", "TEXT NOT NULL DEFAULT 'MH'"),
     ("visits", "checklist_id", "INTEGER"),
-    ("visits", "probes_json", "TEXT"),  # [{item_id, question, answer, source}] from the end-of-visit questions
+    ("visits", "probes_json", "TEXT"),
+    ("visits", "visit_focus", "TEXT"),  # the focus the mentor chose for the visit  # [{item_id, question, answer, source}] from the end-of-visit questions
 ]
 
 

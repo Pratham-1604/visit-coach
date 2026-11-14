@@ -114,6 +114,8 @@ def shaped(row):
         "created_at": row["created_at"],
         "need_areas": knowledge.rubric()["need_areas"],
         "items": json.loads(row["items_json"]),
+        # Built from need areas, so an uploaded checklist gets them too; a focus with no items is left out.
+        "visit_focuses": knowledge.focuses_for(json.loads(row["items_json"])),
     }
 
 

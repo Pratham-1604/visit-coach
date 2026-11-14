@@ -289,7 +289,8 @@ def add_visit(rng, school_id, teacher_id, language, need_area, observed, mentor)
     detail_rng = random.Random(f"{teacher_id}-{days_ago}")
     visit_id = db.execute(
         "INSERT INTO visits (client_id, school_id, teacher_id, subject, language, rubric_json, typed_note,"
-        " mentor_name, observed_at, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?)",
+        " visit_focus, mentor_name, observed_at, status, created_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved', ?)",
         (
             f"seed-{teacher_id}-{observed:%Y%m%d}",
             school_id,
@@ -298,6 +299,7 @@ def add_visit(rng, school_id, teacher_id, language, need_area, observed, mentor)
             language,
             json.dumps(seed_ratings(detail_rng, subject, rubric_item)),
             seed_note(detail_rng),
+            focus_of(need_area),  # the past mentor focused on the area they then coached on
             mentor,
             observed.strftime("%Y-%m-%dT%H:%M:%SZ"),
             sql_time(observed),
@@ -321,6 +323,11 @@ def add_visit(rng, school_id, teacher_id, language, need_area, observed, mentor)
         ),
     )
     return visit_id
+
+
+def focus_of(need_area):
+    """The visit focus that covers a need area."""
+    return next(f["id"] for f in knowledge.visit_focuses() if need_area in f["need_areas"])
 
 
 def seed_packet(rubric_item, practice_id, language, need_area):

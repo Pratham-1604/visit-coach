@@ -27,7 +27,7 @@ The menu (your name, top right) switches the screens between English, मरा�
 
 ### Sample inputs
 
-Log in as `sachin`, open **ZP Primary School Wagholi**, and tap **Start visit** for a teacher.
+Log in as `sachin`, open **ZP Primary School Wagholi**, and tap **Start visit** for a teacher. First choose the **visit focus**: the app suggests the *school priority*, the focus *most needed for this teacher* and one *not looked at recently*, each with its reason (agreeing suggestions merge into one card). The focus's checklist items come first; the rest wait under *Other items*, and **Change** on the visit screen switches the focus. For sample 1, pick **General visit**.
 
 1. **A visit with a typed note (Sunita Pawar).** Set *Children present* to `31` and tick Grades `1` and `2` as sitting together. Rate a few checklist items, and rate *Most children, including back rows and slower learners, get a turn* as **Yes**. Open **📝 Notes** and paste:
    > Paired reading from the last visit has started: most pairs read the day's lesson together for about 5 minutes. The back-row Grade 1 children mostly watched and did not get a turn. Number cards are on the wall but were not used; children counted on their fingers for subtraction. The teacher explained new words with examples from home. Four children had no textbook and shared.

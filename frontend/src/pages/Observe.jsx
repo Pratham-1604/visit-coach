@@ -4,13 +4,14 @@ import { Link, useParams } from 'react-router-dom'
 import { getRubric } from '../api/rubric.js'
 import { reviewVisit } from '../api/visits.js'
 import { db } from '../lib/db.js'
-import { covers, itemText } from '../lib/format.js'
+import { covers, inFocus, itemText, visitFocus } from '../lib/format.js'
 import { plural, useLanguage, useT } from '../lib/i18n.js'
 import { useOnline } from '../lib/offline.js'
 import { hasPacket, syncAll, visitStatus } from '../lib/sync.js'
 import { useFetch } from '../lib/useFetch.js'
 import { MAX_NOTE_SECONDS, useRecorder } from '../lib/useRecorder.js'
-import { addNote, answerProbe, deleteNote, endVisit, rateItem, reopenVisit, updateVisit } from '../lib/visits.js'
+import FocusPicker from '../components/FocusPicker.jsx'
+import { addNote, answerProbe, deleteNote, endVisit, rateItem, reopenVisit, setVisitFocus, updateVisit } from '../lib/visits.js'
 
 // "Why?" questions shown open at first; the rest wait behind "+ N more" as one-line rows.
 const OPEN_PROBES = 2
@@ -35,13 +36,27 @@ export default function Observe() {
   const [notesOpen, setNotesOpen] = useState(false) // the notes drawer on phones (always shown beside on wide screens)
   const [noteDraft, setNoteDraft] = useState(null) // the typed note while editing; saved to the phone on every change
   const [reviewing, setReviewing] = useState(false)
+  const [changingFocus, setChangingFocus] = useState(false)
 
   if (error) return <p className="text-red-600">{t('observe.error', { error })}</p>
   if (visit === undefined || !rubric || !notes) return <p className="text-slate-500">{t('common.loading')}</p>
   if (visit === null) return <p className="text-red-600">{t('observe.not_here')}</p>
 
   const items = rubric.items.filter((item) => covers(visit.subject, item))
+  // The chosen focus decides which items come first and which the mentor is reminded to rate. Rating an item
+  // outside it widens the visit to that item's whole focus: the header lists it, its items move up with the
+  // chosen focus's, and the packet takes it into account. Un-rating the item narrows it back.
+  const focus = visitFocus(rubric, visit)
+  const focusItems = items.filter((item) => inFocus(focus, item))
+  const widened = (rubric.visit_focuses ?? []).filter(
+    (other) =>
+      other.id !== focus?.id &&
+      other.need_areas.length > 0 &&
+      items.some((item) => !inFocus(focus, item) && visit.rubric[item.id] && inFocus(other, item)),
+  )
+  const shownFirst = (item) => inFocus(focus, item) || widened.some((other) => inFocus(other, item))
   const ratedCount = items.filter((item) => visit.rubric[item.id]).length
+  const ratedInFocus = focusItems.filter((item) => visit.rubric[item.id]).length
   const ended = visit.status !== 'draft'
   const typedNote = noteDraft ?? visit.typed_note
 
@@ -81,6 +96,29 @@ export default function Observe() {
           </p>
         </div>
 
+        {focus && (
+          <div className="rounded-xl border border-emerald-200 bg-white p-3 text-sm">
+            <div className="flex items-center justify-between gap-3">
+              <p>
+                <span className="text-slate-500">{t('observe.focus')} </span>
+                <span className="font-semibold">
+                  {[focus, ...widened].map((f) => t(`visit_focus.${f.id}`)).join(' + ')}
+                </span>
+              </p>
+              {!ended && (
+                <button onClick={() => setChangingFocus(true)} className="shrink-0 text-emerald-700 underline">
+                  {t('observe.focus_change')}
+                </button>
+              )}
+            </div>
+            {widened.length > 0 && (
+              <p className="mt-1 text-xs text-violet-800">
+                {t('observe.focus_widened', { areas: widened.map((f) => t(`visit_focus.${f.id}`)).join(', ') })}
+              </p>
+            )}
+          </div>
+        )}
+
         {ended && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900">
             <p className="font-medium">{t('observe.ended')}</p>
@@ -119,7 +157,7 @@ export default function Observe() {
 
         <p className="rounded-lg bg-slate-100 p-3 text-xs text-slate-600">{t('observe.privacy')}</p>
 
-        <RubricSections rubric={rubric} items={items} visit={visit} disabled={ended} onNote={noteAbout} />
+        <RubricSections rubric={rubric} items={items} shownFirst={shownFirst} visit={visit} disabled={ended} onNote={noteAbout} />
       </div>
 
       {/* Wide screens: notes beside the checklist. Phones: a drawer opened from the bottom bar. */}
@@ -138,10 +176,24 @@ export default function Observe() {
         </div>
       )}
 
+      {changingFocus && (
+        <FocusPicker
+          focuses={rubric.visit_focuses ?? []}
+          current={focus?.id}
+          title={t('focus_pick.change_title')}
+          onPick={(focusId) => {
+            setVisitFocus(visit.id, focusId)
+            setChangingFocus(false)
+          }}
+          onClose={() => setChangingFocus(false)}
+        />
+      )}
+
       {reviewing && (
         <EndVisitReview
           visit={visit}
           items={items}
+          focusItems={focusItems}
           typedNote={typedNote}
           hasVoiceNotes={notes.length > 0}
           onClose={() => setReviewing(false)}
@@ -153,7 +205,9 @@ export default function Observe() {
         <div className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-200 bg-white/95 backdrop-blur">
           <div className="mx-auto flex max-w-md items-center justify-between gap-3 px-4 py-3 md:max-w-5xl">
             <p className="text-sm text-slate-600">
-              {t('observe.rated', { rated: ratedCount, total: items.length })} · {plural(t, 'observe.notes', notes.length)}
+              {t('observe.rated', { rated: ratedInFocus, total: focusItems.length })}
+              {ratedCount > ratedInFocus && ` ${t('observe.rated_other', { n: ratedCount - ratedInFocus })}`} ·{' '}
+              {plural(t, 'observe.notes', notes.length)}
             </p>
             <div className="flex gap-2">
               <button
@@ -179,11 +233,12 @@ export default function Observe() {
 
 // Shown when the mentor taps End visit: unrated items (on the phone, works offline), then Claude's check of
 // ticks against notes (needs internet). The mentor can go back and fix, or end anyway.
-function EndVisitReview({ visit, items, typedNote, hasVoiceNotes, onClose, onEnd }) {
+function EndVisitReview({ visit, items, focusItems, typedNote, hasVoiceNotes, onClose, onEnd }) {
   const t = useT()
   const language = useLanguage()
   const online = useOnline()
-  const unrated = items.filter((item) => !visit.rubric[item.id])
+  // Only the focus items are expected; the rest of the checklist is optional.
+  const unrated = focusItems.filter((item) => !visit.rubric[item.id])
   const { data: review, error, loading } = useFetch(
     () =>
       online
@@ -505,21 +560,47 @@ function ClassContext({ visit, disabled }) {
   )
 }
 
-function RubricSections({ rubric, items, visit, disabled, onNote }) {
+// The checklist, grouped under need areas in the rubric's order. The focus's areas (and any it widened to) come
+// first; the rest fold under "Other items (optional)", opened by the mentor.
+function RubricSections({ rubric, items, shownFirst, visit, disabled, onNote }) {
   const t = useT()
-  // Group items under their need area, in the rubric's order.
+  const [showOthers, setShowOthers] = useState(false)
   const sections = rubric.need_areas
     .map((area) => ({ area, items: items.filter((item) => item.need_area === area.id) }))
     .filter((section) => section.items.length)
+  const inFocusArea = (section) => shownFirst(section.items[0])
+  const focused = sections.filter(inFocusArea)
+  const others = sections.filter((section) => !inFocusArea(section))
+  const otherCount = others.reduce((sum, section) => sum + section.items.length, 0)
+  const othersOpen = showOthers // rated items never stay here: their whole focus moves up
 
-  return sections.map(({ area, items }) => (
+  const render = ({ area, items }) => (
     <section key={area.id} className="space-y-2">
       <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">{t(`need.${area.id}`)}</h2>
       {items.map((item) => (
         <RubricItem key={item.id} item={item} visit={visit} disabled={disabled} onNote={onNote} />
       ))}
     </section>
-  ))
+  )
+
+  return (
+    <>
+      {focused.map(render)}
+      {otherCount > 0 && (
+        <div className="space-y-5 border-t border-dashed border-slate-300 pt-4">
+          <button
+            onClick={() => setShowOthers(!othersOpen)}
+            aria-expanded={othersOpen}
+            className="flex w-full items-center justify-between text-left text-sm font-medium text-slate-600"
+          >
+            <span>{t('observe.other_items', { n: otherCount })}</span>
+            <span className="text-emerald-700">{othersOpen ? '▴' : '▾'}</span>
+          </button>
+          {othersOpen && others.map(render)}
+        </div>
+      )}
+    </>
+  )
 }
 
 function RubricItem({ item, visit, disabled, onNote }) {

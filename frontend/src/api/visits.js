@@ -19,6 +19,7 @@ export function syncVisit(visit, notes) {
       grades_together: visit.grades_together ?? [],
       checklist_id: visit.checklist_id ?? null,
       probes: visit.probes ?? [],
+      visit_focus: visit.visit_focus ?? null,
     }),
   )
   for (const note of notes) form.append('notes', note.audio, `${note.id}.${note.mime.includes('mp4') ? 'm4a' : 'webm'}`)

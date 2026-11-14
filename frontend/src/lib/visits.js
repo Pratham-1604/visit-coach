@@ -4,7 +4,7 @@ import { getSession } from './session.js'
 
 // All visit changes go through these functions, so every write is saved to IndexedDB at once.
 
-export async function startVisit(school, teacher, checklist) {
+export async function startVisit(school, teacher, checklist, visitFocus) {
   const id = newId()
   await db.visits.add({
     id,
@@ -15,6 +15,7 @@ export async function startVisit(school, teacher, checklist) {
     grade: teacher.grade,
     language: school.language,
     subject: 'both', // the whole checklist in one list
+    visit_focus: visitFocus, // chosen before the visit starts (rubric.visit_focuses); can be changed during it
     rubric: {},
     typed_note: '',
     probes: [], // answers to end-of-visit "why?" questions: [{item_id, question, answer, source}]
@@ -29,6 +30,10 @@ export async function startVisit(school, teacher, checklist) {
     updated_at: now(),
   })
   return id
+}
+
+export function setVisitFocus(visitId, visitFocus) {
+  return updateVisit(visitId, { visit_focus: visitFocus })
 }
 
 export function updateVisit(visitId, changes) {

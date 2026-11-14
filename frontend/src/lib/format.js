@@ -36,3 +36,14 @@ export function driverLabel(t, driver) {
   const translated = t(key)
   return translated === key ? driver.label : translated
 }
+
+// The visit focus a visit uses (older drafts without one: general), and the need areas it covers.
+export function visitFocus(rubric, visit) {
+  const focuses = rubric.visit_focuses ?? []
+  return focuses.find((focus) => focus.id === visit.visit_focus) ?? focuses.find((focus) => focus.id === 'general')
+}
+
+// True if an item belongs to the focus. A general visit (no need areas) covers every item.
+export function inFocus(focus, item) {
+  return !focus?.need_areas.length || focus.need_areas.includes(item.need_area)
+}

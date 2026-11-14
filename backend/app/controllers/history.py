@@ -16,7 +16,7 @@ RESULTS = {"done": "done", "partly": "partly done", "not_done": "not done"}
 def teacher_history(teacher_id):
     """Approved visits for this teacher, newest first. Only what the mentor and the teacher may both see."""
     rows = db.query(
-        "SELECT v.id AS visit_id, v.mentor_name, v.subject, v.language, p.edited_json, p.original_json,"
+        "SELECT v.id AS visit_id, v.mentor_name, v.subject, v.language, v.visit_focus, p.edited_json, p.original_json,"
         " p.approved_at, f.status AS result, f.note AS result_note"
         " FROM visits v JOIN packets p ON p.visit_id = v.id"
         " LEFT JOIN followups f ON f.visit_id = v.id"
@@ -34,6 +34,7 @@ def teacher_history(teacher_id):
                 "visit_id": row["visit_id"],
                 "date": row["approved_at"],
                 "mentor_name": row["mentor_name"],
+                "visit_focus": row["visit_focus"],  # what the mentor chose to look at (None = general / older)
                 "subject": row["subject"],
                 "focus": item["text"].get(row["language"], item["text"]["en"]) if item else None,
                 "focus_en": item["text"]["en"] if item else None,

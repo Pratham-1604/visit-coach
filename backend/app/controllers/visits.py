@@ -17,7 +17,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from app import config, db
-from app.services import asr, llm
+from app.services import asr, knowledge, llm
 from app.controllers.checklists import items_for_visit
 from app.controllers.drivers import known_drivers, save_drivers, visit_drivers
 from app.controllers.history import previous_actions
@@ -26,6 +26,7 @@ from app.services.packet import crp_notes_in, generate_packet
 log = logging.getLogger(__name__)
 
 PENDING = ("queued", "transcribing", "generating")
+FOCUS_IDS = {focus["id"] for focus in knowledge.visit_focuses()}
 
 AUDIO_EXTENSIONS = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav"}
 
@@ -53,6 +54,7 @@ class VisitIn(BaseModel):
     children_present: int | None = Field(default=None, ge=0, le=200)
     grades_together: list[int] = Field(default=[], max_length=8)
     checklist_id: int | None = None  # the state checklist version the phone used
+    visit_focus: str | None = Field(default=None, max_length=40)  # rubric.json visit_focuses id
     probes: list[ProbeIn] = Field(default=[], max_length=20)  # the phone asks at most 2 per review; lenient so a sync never fails on it
 
 
@@ -87,8 +89,8 @@ def sync_visit(visit_in, notes):
 
     visit_id = db.execute(
         "INSERT INTO visits (client_id, school_id, teacher_id, subject, language, rubric_json,"
-        " typed_note, probes_json, mentor_name, children_present, grades_together, checklist_id, observed_at, status)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')",
+        " typed_note, probes_json, visit_focus, mentor_name, children_present, grades_together, checklist_id,"
+        " observed_at, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')",
         (
             visit_in.client_id,
             visit_in.school_id,
@@ -98,6 +100,7 @@ def sync_visit(visit_in, notes):
             json.dumps(visit_in.rubric),
             visit_in.typed_note.strip(),
             json.dumps([p.model_dump() for p in visit_in.probes if p.answer.strip()], ensure_ascii=False),
+            visit_in.visit_focus if visit_in.visit_focus in FOCUS_IDS else None,
             visit_in.mentor_name.strip() or None,
             visit_in.children_present,
             json.dumps(sorted(set(visit_in.grades_together))),
@@ -151,6 +154,7 @@ def process_visit(visit_id):
         if visit["typed_note"]:
             texts.append(visit["typed_note"])
         rubric = json.loads(visit["rubric_json"] or "{}")
+        items = items_for_visit(visit)
         packet, usages = generate_packet(
             {
                 "language": visit["language"],
@@ -160,10 +164,11 @@ def process_visit(visit_id):
                 "notes": texts,
                 "probes": json.loads(visit["probes_json"] or "[]"),
                 "known_drivers": known_drivers(),
+                "visit_focus": focus_context(visit["visit_focus"], rubric, items),
                 "children_present": visit["children_present"],
                 "grades_together": json.loads(visit["grades_together"] or "[]"),
                 "previous_actions": previous_actions(visit["teacher_id"], visit_id),
-                "checklist": items_for_visit(visit),
+                "checklist": items,
             }
         )
         log.info("Packet for visit %s: %s", visit_id, usages)
@@ -182,6 +187,20 @@ def process_visit(visit_id):
     except Exception as err:
         log.exception("Visit %s failed", visit_id)
         set_status(visit_id, "failed", f"Unexpected error: {err}")
+
+
+def focus_context(focus_id, rubric, items):
+    """The chosen focus for Claude: its need areas, and any areas the mentor also rated (the focus widened)."""
+    focus = next((f for f in knowledge.visit_focuses() if f["id"] == focus_id), None)
+    if not focus or not focus["need_areas"]:
+        return None  # general visit (or older visits): no focus to prefer
+    labels = {area_id: area["label"] for area_id, area in knowledge.need_areas().items()}
+    rated = {items[item_id]["need_area"] for item_id in rubric if item_id in items}
+    return {
+        "label": focus["label"],
+        "need_areas": [labels[a] for a in focus["need_areas"]],
+        "widened": [labels[a] for a in sorted(rated - set(focus["need_areas"])) if a in labels],
+    }
 
 
 def save_packet_edits(visit_id, edits):
@@ -245,7 +264,7 @@ def fail_interrupted():
 def get_visit(visit_id):
     visit = db.query_one(
         "SELECT v.id, v.client_id, v.school_id, v.teacher_id, v.subject, v.language, v.rubric_json,"
-        " v.typed_note, v.probes_json, v.mentor_name, v.children_present, v.grades_together, v.checklist_id, v.observed_at,"
+        " v.typed_note, v.probes_json, v.visit_focus, v.mentor_name, v.children_present, v.grades_together, v.checklist_id, v.observed_at,"
         " v.status, v.error, v.created_at,"
         " t.name AS teacher_name, t.grade, s.name AS school_name"
         " FROM visits v JOIN teachers t ON t.id = v.teacher_id JOIN schools s ON s.id = v.school_id"

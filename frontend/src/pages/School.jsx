@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { getRubric } from '../api/rubric.js'
 import { getSchool } from '../api/schools.js'
 import FocusBadge from '../components/FocusBadge.jsx'
+import FocusPicker from '../components/FocusPicker.jsx'
 import { db } from '../lib/db.js'
 import { focusReason, formatDate, itemText } from '../lib/format.js'
 import { recordFollowUp } from '../lib/followups.js'
@@ -30,10 +31,17 @@ export default function School() {
   // Follow-ups answered on this phone, sent or not yet sent.
   const answered = useLiveQuery(() => db.outbox.where('kind').equals('followup').toArray(), [])
   const navigate = useNavigate()
+  const [picking, setPicking] = useState(null) // the teacher whose visit focus is being chosen
 
-  async function openVisit(teacher) {
+  // A visit already started on this phone opens as it is; a new one starts with choosing its focus.
+  function openVisit(teacher) {
     const draft = drafts?.find((visit) => visit.teacher_id === teacher.id)
-    const visitId = draft ? draft.id : await startVisit(school, teacher, rubric)
+    if (draft) navigate(`/visits/${draft.id}`)
+    else setPicking(teacher)
+  }
+
+  async function start(teacher, focusId) {
+    const visitId = await startVisit(school, teacher, rubric, focusId)
     navigate(`/visits/${visitId}`)
   }
 
@@ -56,6 +64,7 @@ export default function School() {
       <section className="rounded-xl border border-slate-200 bg-white p-4">
         <FocusBadge area={school.focus.area} />
         <p className="mt-2 text-sm text-slate-700">{focusReason(t, school)}</p>
+        <p className="mt-1 text-xs text-slate-500">{t('school.focus_choose')}</p>
       </section>
 
       <section className="space-y-2">
@@ -91,6 +100,16 @@ export default function School() {
           )
         })}
       </section>
+
+      {picking && (
+        <FocusPicker
+          focuses={rubric.visit_focuses ?? []}
+          suggestion={picking.focus_suggestion}
+          title={t('focus_pick.title_for', { name: picking.name })}
+          onPick={(focusId) => start(picking, focusId)}
+          onClose={() => setPicking(null)}
+        />
+      )}
     </div>
   )
 }
@@ -128,6 +147,7 @@ function CoachingHistory({ history, language, rubric }) {
             <li key={entry.visit_id} className="border-l-2 border-emerald-200 pl-3">
               <p className="text-xs text-slate-500">
                 {formatDate(entry.date)} · {entry.mentor_name || t('history.no_mentor')}
+                {entry.visit_focus && ` · ${t('history.visit_focus', { focus: t(`visit_focus.${entry.visit_focus}`) })}`}
               </p>
               {focus(entry) && <p className="font-medium">{focus(entry)}</p>}
               {entry.focus_reason && <p className="text-xs text-violet-800">{t('probe.why', { answer: entry.focus_reason })}</p>}

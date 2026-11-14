@@ -30,6 +30,17 @@ def need_areas():
     return {area["id"]: area for area in rubric()["need_areas"]}
 
 
+def visit_focuses():
+    """[{id, label, need_areas}] in checklist order; 'general' (no need areas) means the whole checklist."""
+    return rubric()["visit_focuses"]
+
+
+def focuses_for(items):
+    """The visit focuses a checklist can offer: general, plus each focus with at least one item in it."""
+    areas = {item["need_area"] for item in items}
+    return [f for f in visit_focuses() if f["id"] == "general" or areas & set(f["need_areas"])]
+
+
 def practices():
     return {practice["id"]: practice for practice in _load("practices")["practices"]}
 
