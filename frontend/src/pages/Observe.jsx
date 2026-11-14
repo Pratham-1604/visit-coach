@@ -10,7 +10,12 @@ import { useOnline } from '../lib/offline.js'
 import { hasPacket, syncAll, visitStatus } from '../lib/sync.js'
 import { useFetch } from '../lib/useFetch.js'
 import { MAX_NOTE_SECONDS, useRecorder } from '../lib/useRecorder.js'
-import { addNote, deleteNote, endVisit, rateItem, reopenVisit, updateVisit } from '../lib/visits.js'
+import { addNote, answerProbe, deleteNote, endVisit, rateItem, reopenVisit, updateVisit } from '../lib/visits.js'
+
+// "Why?" questions shown open at first; the rest wait behind "+ N more" as one-line rows.
+const OPEN_PROBES = 2
+// One-tap reasons for the offline question (no AI). Online, Claude suggests answers that fit the item.
+const OFFLINE_REASONS = ['probe.reason.materials', 'probe.reason.time', 'probe.reason.method', 'probe.reason.class_size']
 
 const RATINGS = [
   { value: 'yes', on: 'bg-emerald-600 text-white border-emerald-600' },
@@ -195,6 +200,10 @@ function EndVisitReview({ visit, items, typedNote, hasVoiceNotes, onClose, onEnd
   )
   const itemById = Object.fromEntries(items.map((item) => [item.id, item]))
   const allGood = review && unrated.length === 0 && !review.mismatches.length && !review.missed.length
+  // A "why?" for every item rated partly/no. Online: Claude's questions first (most useful first), then a plain
+  // question for any it left out. Offline (or if the check failed): plain questions with fixed one-tap reasons.
+  // While Claude is still checking, show nothing, so questions don't change under the mentor's finger.
+  const probes = review || !online || error ? weakItemProbes(items, visit.rubric, review?.probes ?? [], t) : []
 
   function goTo(itemId) {
     onClose()
@@ -263,7 +272,14 @@ function EndVisitReview({ visit, items, typedNote, hasVoiceNotes, onClose, onEnd
           </section>
         )}
 
-        {allGood && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">✓ {t('review.all_good')}</p>}
+        {/* Above the whys: the visit is fine to end; the whys below are a nice-to-have, never a blocker. */}
+        {allGood && (
+          <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-900">
+            ✓ {t(probes.some((probe) => !answeredWhy(visit, probe.item_id)) ? 'review.all_good_whys' : 'review.all_good')}
+          </p>
+        )}
+
+        {probes.length > 0 && <ProbeList probes={probes} visit={visit} itemById={itemById} />}
         {hasVoiceNotes && <p className="text-xs text-slate-500">{t('review.voice')}</p>}
 
         <div className="flex flex-wrap justify-end gap-2 pt-2">
@@ -275,6 +291,162 @@ function EndVisitReview({ visit, items, typedNote, hasVoiceNotes, onClose, onEnd
           </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+function answeredWhy(visit, itemId) {
+  return (visit.probes ?? []).some((probe) => probe.item_id === itemId && probe.answer)
+}
+
+// One question per item rated partly/no: Claude's (already in priority order) first, then a plain one with fixed
+// reasons for each weak item Claude didn't ask about (or for all of them when offline).
+function weakItemProbes(items, rubric, aiProbes, t) {
+  const weak = items.filter((item) => ['partly', 'no'].includes(rubric[item.id]))
+  const asked = new Set(aiProbes.map((probe) => probe.item_id))
+  const plain = weak
+    .filter((item) => !asked.has(item.id))
+    .map((item) => ({
+      item_id: item.id,
+      question: t('probe.offline_question', { rating: t(`rating.${rubric[item.id]}`) }),
+      quick_answers: OFFLINE_REASONS.map((key) => t(key)),
+      source: 'offline',
+    }))
+  return [...aiProbes.filter((probe) => weak.some((item) => item.id === probe.item_id)).map((p) => ({ ...p, source: 'ai' })), ...plain]
+}
+
+// The "why?" questions, kept light. Every question is a one-line row; the first OPEN_PROBES unanswered ones start
+// open. Tapping an answer closes that row and opens the next unanswered one, so it goes tap, tap, tap. Rows after
+// the first few wait behind "+ N more" and appear by themselves once the mentor answers one. All optional.
+function ProbeList({ probes, visit, itemById }) {
+  const t = useT()
+  const answers = Object.fromEntries((visit.probes ?? []).map((probe) => [probe.item_id, probe.answer]))
+  const answeredCount = probes.filter((probe) => answers[probe.item_id]).length
+  const [showMore, setShowMore] = useState(false)
+  const [openIds, setOpenIds] = useState(() =>
+    probes.filter((probe) => !answers[probe.item_id]).slice(0, OPEN_PROBES).map((probe) => probe.item_id),
+  )
+  const moreVisible = showMore || answeredCount > 0
+  const shown = moreVisible ? probes : probes.slice(0, OPEN_PROBES)
+  const hidden = probes.length - shown.length
+
+  function toggle(itemId) {
+    setOpenIds((ids) => (ids.includes(itemId) ? ids.filter((id) => id !== itemId) : [...ids, itemId]))
+  }
+
+  // Close the answered row and open the next one still without an answer (`answers` doesn't have this one yet).
+  function next(itemId) {
+    const index = probes.findIndex((probe) => probe.item_id === itemId)
+    const following = [...probes.slice(index + 1), ...probes.slice(0, index)]
+    setOpenIds((ids) => {
+      const open = ids.filter((id) => id !== itemId)
+      const upcoming = following.find((probe) => !answers[probe.item_id] && !open.includes(probe.item_id))
+      return upcoming ? [...open, upcoming.item_id] : open
+    })
+  }
+
+  return (
+    <section className="space-y-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <h3 className="text-sm font-semibold text-violet-800">{t('probe.title')}</h3>
+        {answeredCount > 0 && (
+          <span className="shrink-0 text-xs text-slate-500">{t('probe.progress', { n: answeredCount, total: probes.length })}</span>
+        )}
+      </div>
+      <ul className="divide-y divide-violet-100 rounded-lg border border-violet-100">
+        {shown.map((probe) => (
+          <ProbeRow
+            key={probe.item_id}
+            probe={probe}
+            item={itemById[probe.item_id]}
+            rating={visit.rubric[probe.item_id]}
+            answered={answers[probe.item_id]}
+            open={openIds.includes(probe.item_id)}
+            onToggle={() => toggle(probe.item_id)}
+            onPicked={() => next(probe.item_id)}
+            visitId={visit.id}
+          />
+        ))}
+      </ul>
+      {hidden > 0 && (
+        <button onClick={() => setShowMore(true)} className="w-full rounded-lg border border-dashed border-violet-300 px-3 py-2 text-sm text-violet-800">
+          {plural(t, 'probe.more', hidden)}
+        </button>
+      )}
+      <p className="text-xs text-slate-500">{t('probe.hint')}</p>
+    </section>
+  )
+}
+
+// A collapsed one-line row: the item and its answer (or "Why? ▾"). Tap to open the question.
+function ProbeRow({ probe, item, rating, answered, open, onToggle, onPicked, visitId }) {
+  const t = useT()
+  const language = useLanguage()
+  return (
+    <li className="text-sm">
+      <button onClick={onToggle} aria-expanded={open} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left">
+        <span className="min-w-0">
+          <span className="block truncate">{item ? itemText(item, language) : probe.item_id}</span>
+          <span className="text-xs text-slate-500">
+            {t(`rating.${rating}`)}
+            {answered && <span className="text-violet-800"> · ✓ {answered}</span>}
+          </span>
+        </span>
+        <span className="shrink-0 text-xs text-violet-700">{open ? '▴' : answered ? t('probe.change') : t('probe.why_short')}</span>
+      </button>
+      {open && (
+        <div className="bg-violet-50 px-3 pb-3 pt-1">
+          <ProbeAnswer probe={probe} answered={answered} visitId={visitId} onPicked={onPicked} />
+        </div>
+      )}
+    </li>
+  )
+}
+
+// One "why?" question: tap a likely answer (tap again to clear), or type a short one. Saved to the phone as you go.
+function ProbeAnswer({ probe, item, answered, visitId, onPicked }) {
+  const t = useT()
+  const language = useLanguage()
+  const [typed, setTyped] = useState(null)
+  const typedValue = typed ?? (answered && !probe.quick_answers.includes(answered) ? answered : '')
+
+  function save(answer) {
+    return answerProbe(visitId, { item_id: probe.item_id, question: probe.question, answer, source: probe.source })
+  }
+
+  return (
+    <div className="text-sm">
+      {item && <p className="text-xs text-slate-500">{itemText(item, language)}</p>}
+      <p className="font-medium">{probe.question}</p>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {probe.quick_answers.map((answer) => (
+          <button
+            key={answer}
+            aria-pressed={answered === answer}
+            onClick={async () => {
+              setTyped(null)
+              const picked = answered !== answer
+              await save(picked ? answer : '')
+              if (picked) onPicked?.()
+            }}
+            className={`rounded-full border px-3 py-1.5 ${
+              answered === answer ? 'border-violet-700 bg-violet-700 text-white' : 'border-violet-200 bg-white text-slate-700'
+            }`}
+          >
+            {answer}
+          </button>
+        ))}
+      </div>
+      <input
+        value={typedValue}
+        onChange={(event) => {
+          setTyped(event.target.value)
+          save(event.target.value) // saved on every change, like the notes
+        }}
+        maxLength={200}
+        placeholder={t('probe.other')}
+        className="mt-2 w-full rounded-lg border border-violet-200 bg-white px-3 py-1.5"
+      />
     </div>
   )
 }
@@ -357,6 +529,7 @@ function RubricItem({ item, visit, disabled, onNote }) {
   // In English, also show the item in the teacher's language: the words the mentor will use with them.
   const teacherWords = uiLanguage === 'en' && visit.language !== 'en' ? item.text[visit.language] : null
   const lookFor = t(`look_for.${item.id}`)
+  const why = (visit.probes ?? []).find((probe) => probe.item_id === item.id)?.answer
 
   return (
     <div id={`item-${item.id}`} className="scroll-mt-24 rounded-xl border border-slate-200 bg-white p-4">
@@ -402,6 +575,7 @@ function RubricItem({ item, visit, disabled, onNote }) {
           </button>
         ))}
       </div>
+      {why && <p className="mt-2 text-sm text-violet-800">{t('probe.why', { answer: why })}</p>}
     </div>
   )
 }

@@ -17,6 +17,7 @@ export async function startVisit(school, teacher, checklist) {
     subject: 'both', // the whole checklist in one list
     rubric: {},
     typed_note: '',
+    probes: [], // answers to end-of-visit "why?" questions: [{item_id, question, answer, source}]
     mentor_name: getSession()?.user.name ?? '', // the server also sets it from the login
     children_present: null,
     grades_together: [teacher.grade],
@@ -43,6 +44,15 @@ export async function rateItem(visitId, itemId, rating) {
   return updateVisit(visitId, { rubric })
 }
 
+// The mentor's answer to an end-of-visit "why?" question: one per checklist item, a new answer replaces the
+// old one, and an empty answer removes it. Synced with the visit; the server buckets it into a gap driver.
+export async function answerProbe(visitId, { item_id, question, answer, source }) {
+  const visit = await db.visits.get(visitId)
+  const probes = (visit.probes ?? []).filter((probe) => probe.item_id !== item_id)
+  if (answer.trim()) probes.push({ item_id, question, answer: answer.trim(), source })
+  return updateVisit(visitId, { probes })
+}
+
 export function addNote(visitId, audio, mime, durationSeconds) {
   return db.notes.add({
     id: newId(),
@@ -59,11 +69,14 @@ export function deleteNote(noteId) {
 }
 
 // Keep only ratings for items shown in the visit, then mark the visit ready to sync.
-export function endVisit(visit, visibleItemIds) {
+export async function endVisit(visit, visibleItemIds) {
   const rubric = Object.fromEntries(
     Object.entries(visit.rubric).filter(([itemId]) => visibleItemIds.includes(itemId)),
   )
-  return updateVisit(visit.id, { rubric, status: 'ready', ended_at: now() })
+  // Read the answers from the phone, not the screen's copy: one typed just before "End visit" may not be on it yet.
+  const saved = await db.visits.get(visit.id)
+  const probes = (saved.probes ?? []).filter((probe) => rubric[probe.item_id])
+  return updateVisit(visit.id, { rubric, probes, status: 'ready', ended_at: now() })
 }
 
 export function reopenVisit(visitId) {

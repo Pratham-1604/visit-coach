@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { getBlockSummary } from '../api/block.js'
+import { driverLabel } from '../lib/format.js'
 import { useT } from '../lib/i18n.js'
 import { useSession } from '../lib/session.js'
 import { useFetch } from '../lib/useFetch.js'
@@ -15,7 +16,8 @@ export default function Block() {
   if (loading) return <p className="text-slate-500">{t('common.loading')}</p>
   if (error) return <p className="text-red-600">{t('block.error', { error })}</p>
 
-  const { metrics } = data
+  const { metrics, drivers } = data
+  const areaDrivers = Object.fromEntries((drivers?.areas ?? []).map((area) => [area.need_area, area]))
 
   return (
     <div className="space-y-6">
@@ -41,6 +43,7 @@ export default function Block() {
               label={t(`need.${need.need_area}`)}
               schools={need.schools}
               total={data.schools_total}
+              reason={mainReason(t, areaDrivers[need.need_area])}
             />
           ))}
           {data.other_schools > 0 && (
@@ -49,6 +52,31 @@ export default function Block() {
         </ul>
         <p className="text-xs text-slate-500">{t('block.privacy', { min: data.min_schools })}</p>
       </section>
+
+      {drivers?.areas?.length > 0 && (
+        <section className="space-y-3">
+          <div>
+            <h2 className="font-medium">{t('drivers.title')}</h2>
+            <p className="text-sm text-slate-500">{t('drivers.subtitle')}</p>
+          </div>
+          {/* Grouped by checklist area, like the checklist itself: each reason is counted under the area of the
+              item it explains, out of the schools with a reason recorded in that area. */}
+          {drivers.areas.map((area) => (
+            <div key={area.need_area} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+              <h3 className="text-sm font-semibold text-slate-700">{t(`need.${area.need_area}`)}</h3>
+              <ul className="space-y-2">
+                {area.drivers.map((driver) => (
+                  <NeedBar key={driver.driver_id} label={driverLabel(t, driver)} schools={driver.schools} total={area.schools} />
+                ))}
+                {area.other_schools > 0 && (
+                  <NeedBar label={t('drivers.other', { min: data.min_schools })} schools={area.other_schools} total={area.schools} muted />
+                )}
+              </ul>
+            </div>
+          ))}
+          <p className="text-xs text-slate-500">{t('drivers.hint')}</p>
+        </section>
+      )}
 
       <section className="space-y-3">
         <h2 className="font-medium">{t('block.helping')}</h2>
@@ -72,7 +100,7 @@ export default function Block() {
 }
 
 // One need area: "3 of 5 schools", with a thin bar for the share of the block.
-function NeedBar({ label, schools, total, muted }) {
+function NeedBar({ label, schools, total, muted, reason }) {
   const t = useT()
   const share = total ? Math.round((100 * schools) / total) : 0
   return (
@@ -87,8 +115,15 @@ function NeedBar({ label, schools, total, muted }) {
           style={{ width: `${share}%` }}
         />
       </div>
+      {reason && <p className="mt-1 text-xs text-violet-800">{reason}</p>}
     </li>
   )
+}
+
+// "Main reason: teacher unsure how to do it (2 of 3 schools)": the top driver in this checklist area, if any.
+function mainReason(t, area) {
+  const top = area?.drivers[0]
+  return top ? t('drivers.main_reason', { reason: driverLabel(t, top), n: top.schools, total: area.schools }) : null
 }
 
 function Stat({ value, label }) {

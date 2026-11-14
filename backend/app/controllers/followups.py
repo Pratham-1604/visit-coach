@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from app import db
+from app.controllers.drivers import focus_reason
 
 
 class FollowUpIn(BaseModel):
@@ -64,6 +65,8 @@ def open_followups(school_id):
             "follow_up_check": packet.get("follow_up_check"),
             "follow_up_en": packet.get("follow_up_en"),  # for a mentor who doesn't read the teacher's language
             "follow_up_check_en": packet.get("follow_up_check_en"),
+            # Why the focus fell short last time: the next mentor checks whether that has changed.
+            "reason": focus_reason(row["visit_id"], packet.get("priority_rubric_item")),
             "approved_at": row["approved_at"],
             "mentor_name": row["mentor_name"],  # often a different mentor from the one visiting now
         }

@@ -25,6 +25,37 @@ def aggregate_needs(latest_need_by_school, labels, min_schools=MIN_SCHOOLS):
     return {"needs": shown, "other_schools": other, "schools_with_packets": len(latest_need_by_school)}
 
 
+def aggregate_drivers(latest_drivers_by_school, driver_labels, area_order, min_schools=MIN_SCHOOLS):
+    """Why practices fall short, grouped by checklist area (the need areas the checklist is organised in).
+
+    `latest_drivers_by_school`: {school_id: set of (need_area, driver_id)} from its latest approved visit, one
+    pair per weak item. `area_order`: need area ids in checklist order.
+
+    Counts schools, not visits or items, so one school with many weak items doesn't outweigh the rest. Within an
+    area, a driver shared by fewer than `min_schools` schools (or 'other') is folded into that area's
+    other_schools. An area is left out if fewer than `min_schools` schools have a reason in it.
+    """
+    pairs = Counter(pair for school in latest_drivers_by_school.values() for pair in set(school))
+    areas = []
+    for area in area_order:
+        schools = [s for s in latest_drivers_by_school.values() if any(a == area for a, _ in s)]
+        if len(schools) < min_schools:
+            continue
+        shown = sorted(
+            (
+                {"driver_id": driver, "label": driver_labels.get(driver, driver), "schools": count}
+                for (a, driver), count in pairs.items()
+                if a == area and count >= min_schools and driver != "other"
+            ),
+            key=lambda row: -row["schools"],
+        )
+        shown_ids = {row["driver_id"] for row in shown}
+        other = sum(1 for s in schools if {d for a, d in s if a == area} - shown_ids)
+        areas.append({"need_area": area, "schools": len(schools), "drivers": shown, "other_schools": other})
+    areas.sort(key=lambda row: -row["schools"])  # stable: ties keep checklist order
+    return {"areas": areas, "schools_with_drivers": len(latest_drivers_by_school)}
+
+
 def compute_metrics(synced_visits, approved_packets, followups):
     """The five numbers promised in the proposal.
 

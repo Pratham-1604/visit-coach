@@ -7,6 +7,7 @@ lets the next mentor pick up where the last one left off, and lets the teacher k
 import json
 
 from app import db
+from app.controllers.drivers import focus_reason
 from app.services import knowledge
 
 RESULTS = {"done": "done", "partly": "partly done", "not_done": "not done"}
@@ -37,6 +38,8 @@ def teacher_history(teacher_id):
                 "focus": item["text"].get(row["language"], item["text"]["en"]) if item else None,
                 "focus_en": item["text"]["en"] if item else None,
                 "focus_id": item["id"] if item else None,  # so the app can show it in the mentor's language
+                # Why the focus item fell short at that visit (the mentor's "why?" answer), to follow up on.
+                "focus_reason": focus_reason(row["visit_id"], item["id"] if item else None),
                 "follow_up": packet.get("follow_up"),
                 "follow_up_en": packet.get("follow_up_en"),
                 "result": row["result"],  # done | partly | not_done | None (not checked yet)
@@ -58,6 +61,8 @@ def previous_actions(teacher_id, before_visit_id, limit=3):
         else:
             found = "not checked yet"
         focus = f" [focus: {entry['focus_en']}]" if entry["focus_en"] else ""
+        if entry["focus_reason"]:
+            focus += f" [why it fell short then: {entry['focus_reason']}]"
         lines.append(f"{entry['date'][:10]}, {who}{focus}: {entry['follow_up']} (result: {found})")
         if len(lines) == limit:
             break

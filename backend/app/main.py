@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse
 from app import config, db
 from app.controllers.auth import current_user, require_mentor
 from app.controllers.checklists import seed_checklists_if_empty
+from app.controllers.drivers import seed_drivers
 from app.controllers.visits import fail_interrupted
 from app.routes import auth, block, checklists, followups, offline, rehearsal, reports, rubric, schools, teacher, visits
 from app.seed import seed_if_empty, seed_users
@@ -22,6 +23,7 @@ from app.seed import seed_if_empty, seed_users
 async def lifespan(app):
     db.init_db()
     seed_checklists_if_empty()
+    seed_drivers()
     seed_if_empty()
     seed_users()
     fail_interrupted()

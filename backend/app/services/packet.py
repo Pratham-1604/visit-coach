@@ -30,6 +30,15 @@ def subject_text(subject):
     return "literacy and numeracy" if subject == "both" else subject
 
 
+class DriverTag(BaseModel):
+    item_id: str = Field(description="Id of a rubric item rated partly or no")
+    driver_id: str = Field(description="Id of the closest known driver, or 'new' only if none of them fits at all")
+    new_driver_label: str | None = Field(
+        default=None, description="Only when driver_id is 'new': a general 2-5 word English name, e.g. 'No reading books'"
+    )
+    evidence: str = Field(description="For the mentor, plain English: the few words from the notes or answers it rests on")
+
+
 class CoachingPacket(BaseModel):
     strength: str = Field(description="One specific thing that went well, with what the mentor saw. Teacher's language.")
     priority_rubric_item: str = Field(description="The ONE rubric item id to work on next")
@@ -52,6 +61,10 @@ class CoachingPacket(BaseModel):
     )
     grounded_in: list[str] = Field(
         description="The 2-4 grounding passage ids from the knowledge pack that most directly support the advice"
+    )
+    drivers: list[DriverTag] = Field(
+        description="For the block officer: why each item rated partly/no fell short, where the notes or the mentor's "
+        "answers say why. Leave an item out if the reason isn't stated. Empty if none."
     )
 
 
@@ -93,6 +106,21 @@ never by their ids.
 mentor who doesn't read the teacher's language. Translate; don't add or drop anything.
 - Keep priority_rubric_item and practice_id exactly as the ids given.
 - The teachers are in Maharashtra. If a Maharashtra passage (ids starting with "mh-") supports the advice, include it in grounded_in, next to the national NIPUN Bharat / NCF passages.
+- The mentor may have answered short "why?" questions about weak ratings. They are the mentor's own diagnosis: \
+use them as the starting point of the feedback.
+  - For the priority item, the practice, demo, follow_up and follow_up_check must address the stated reason: \
+materials missing → use stones, sticks, cards or things children bring; teacher unsure of the method → a smaller \
+first step and show it in the demo; large or multi-grade class → pairs or groups; not enough time → fit it into \
+an existing part of the lesson. follow_up_check should let the next mentor see whether that reason is still in the way.
+  - Quote the priority item's answer in evidence. In english_gloss, add one short sentence naming the reasons \
+given for the other weak items, so the mentor can pick them up at a later visit.
+  - Never suggest something the answers show the teacher already does.
+- If the coaching history says why the last focus fell short, check the notes for whether that has changed \
+(e.g. materials now in class) and build on it.
+- drivers are for the block officer's support planning, never shown to the teacher. For each item rated partly or \
+no whose reason is stated in the notes or answers, pick the closest known driver id. Reuse a known driver whenever \
+it roughly fits; use "new" with a short general name only when none fits at all. Never guess a reason that isn't \
+stated.
 - grounded_in lists the 2-4 passage ids from the "Grounding passages" section below that most directly support \
 your advice."""
 
@@ -128,6 +156,18 @@ def visit_prompt(visit):
     lines += ["", "Mentor voice notes (transcripts, may be code-mixed):"]
     notes = [note for note in visit.get("notes", []) if note.strip()]
     lines += [f"{n}. {note}" for n, note in enumerate(notes, 1)] or ["(none)"]
+
+    probes = [probe for probe in visit.get("probes", []) if (probe.get("answer") or "").strip()]
+    if probes:
+        lines += ["", "Mentor's answers to short 'why?' questions at the end of the visit:"]
+        for probe in probes:
+            item = items.get(probe.get("item_id") or "")
+            about = f"{item['text']['en']} ({visit.get('rubric', {}).get(probe['item_id'], 'not rated')}): " if item else ""
+            lines.append(f"- {about}{probe['question']} → {probe['answer']}")
+
+    drivers = visit.get("known_drivers") or {}
+    lines += ["", "Known drivers (reuse one of these ids in drivers):"]
+    lines += [f"- {driver_id}: {label}" for driver_id, label in drivers.items()] or ["(none yet)"]
 
     if visit.get("previous_actions"):
         lines += ["", "Coaching history with this teacher (most recent first, possibly from other mentors):"]

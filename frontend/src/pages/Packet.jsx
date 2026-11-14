@@ -5,7 +5,7 @@ import { getRubric } from '../api/rubric.js'
 import { sharedAudioUrl } from '../api/teacher.js'
 import { getVisitCached } from '../api/visits.js'
 import { db } from '../lib/db.js'
-import { formatDate, hasCrpNote, itemText } from '../lib/format.js'
+import { driverLabel, formatDate, hasCrpNote, itemText } from '../lib/format.js'
 import { useLanguage, useT } from '../lib/i18n.js'
 import { useOnline } from '../lib/offline.js'
 import { whatsappMessage, whatsappUrl } from '../lib/share.js'
@@ -110,7 +110,7 @@ function PacketReview({ visit }) {
           </Link>
 
           <Evidence packet={packet} />
-          <Transcripts server={server} />
+          <Transcripts server={server} items={rubric?.items ?? []} />
         </>
       )}
     </div>
@@ -316,10 +316,18 @@ function Evidence({ packet }) {
 }
 
 // What the mentor said and typed, as the server understood it. Checking this catches speech-to-text mistakes.
-function Transcripts({ server }) {
+// Also the mentor's answers to the "why?" questions, and the gap drivers Claude read from them (block planning only).
+function Transcripts({ server, items }) {
   const t = useT()
+  const language = useLanguage()
   const notes = server.notes ?? []
-  if (notes.length === 0 && !server.typed_note) return null
+  const probes = server.probes ?? []
+  const drivers = server.drivers ?? []
+  if (notes.length === 0 && !server.typed_note && probes.length === 0) return null
+  const itemName = (id) => {
+    const item = items.find((i) => i.id === id)
+    return item ? itemText(item, language) : id
+  }
 
   return (
     <details className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
@@ -339,7 +347,26 @@ function Transcripts({ server }) {
             {server.typed_note}
           </li>
         )}
+        {probes.map((probe) => (
+          <li key={probe.item_id ?? probe.question} className="rounded-lg bg-violet-50 p-2">
+            <span className="mr-1 text-xs font-medium text-slate-500">{probe.item_id ? itemName(probe.item_id) : t('probe.title')}:</span>
+            {probe.question} → <span className="font-medium">{probe.answer}</span>
+          </li>
+        ))}
       </ol>
+      {drivers.length > 0 && (
+        <div className="mt-3">
+          <p className="text-xs font-medium text-slate-500">{t('drivers.packet_title')}</p>
+          <ul className="mt-1 space-y-1">
+            {drivers.map((driver) => (
+              <li key={driver.item_id} className="text-slate-700">
+                {itemName(driver.item_id)}: <span className="font-medium">{driverLabel(t, driver)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1 text-xs text-slate-500">{t('drivers.packet_hint')}</p>
+        </div>
+      )}
       <p className="mt-2 text-xs text-slate-500">{t('transcripts.fix')}</p>
     </details>
   )

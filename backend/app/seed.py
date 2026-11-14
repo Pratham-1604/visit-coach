@@ -74,6 +74,34 @@ LATEST_NEEDS = [
     "concrete_maths",  # Avhalwadi
 ]
 
+# Why the latest visits' weak items fell short, per school (gap drivers, controllers/drivers.py). The first
+# driver explains the priority item; a second one, if given, explains "every child gets a turn" (rated partly).
+# The block view, grouped by checklist area, then shows: reading → teacher unsure of the method (training);
+# concrete maths → no materials (supply); every child takes part → large or multi-grade class (staffing).
+SECOND_DRIVER_ITEM = "every_child_turn"
+LATEST_DRIVERS = [
+    ("method_unclear", "large_or_multigrade"),  # Wagholi
+    ("materials_missing",),                    # Lonikand: no reading books
+    ("materials_missing",),                    # Kesnand: no counters
+    ("method_unclear", "large_or_multigrade"),  # Lohegaon
+    ("materials_missing",),                    # Avhalwadi
+]
+DRIVER_EVIDENCE = {
+    "method_unclear": "Answer: teacher not sure how to run it",
+    "large_or_multigrade": "Answer: 40+ children, two grades together",
+    "materials_missing": "Answer: no materials in class",
+}
+
+# Sunita's latest visit: the mentor answered one end-of-visit question.
+DEMO_PROBES = [
+    {
+        "item_id": "children_read",
+        "question": "Why did children not read on their own?",
+        "answer": "Teacher not sure how to run it",
+        "source": "ai",
+    }
+]
+
 # The agreed action and how to check it, in the teacher's language (what the next-visit card shows).
 FOLLOW_UPS = {
     "paired_reading": {
@@ -174,10 +202,26 @@ def seed_history(school_ids, teachers):
             older_mentor, newer_mentor = "Kiran Bhagat", "Vandana Joshi"
 
         older = add_visit(rng, school_id, teacher_id, language, rng.choice(list(NEEDS)), older_seen, older_mentor)
-        add_visit(rng, school_id, teacher_id, language, LATEST_NEEDS[index], newer_seen, newer_mentor)
+        newer = add_visit(rng, school_id, teacher_id, language, LATEST_NEEDS[index], newer_seen, newer_mentor)
+        seed_visit_drivers(newer, NEEDS[LATEST_NEEDS[index]][0], LATEST_DRIVERS[index])
+        if demo_teacher:
+            db.execute("UPDATE visits SET probes_json = ? WHERE id = ?", (json.dumps(DEMO_PROBES), newer))
 
         # The older visit's action was checked at the newer visit.
         check_action(rng, older, newer_seen, "partly" if demo_teacher else None)
+
+
+def seed_visit_drivers(visit_id, priority_item, drivers):
+    """Tag the priority item (always rated 'no') with the first driver, and SECOND_DRIVER_ITEM with the second."""
+    if len(drivers) > 1:
+        rubric = json.loads(db.query_one("SELECT rubric_json FROM visits WHERE id = ?", (visit_id,))["rubric_json"])
+        rubric[SECOND_DRIVER_ITEM] = "partly"
+        db.execute("UPDATE visits SET rubric_json = ? WHERE id = ?", (json.dumps(rubric), visit_id))
+    for item_id, driver_id in zip([priority_item, SECOND_DRIVER_ITEM], drivers):
+        db.execute(
+            "INSERT INTO visit_drivers (visit_id, item_id, driver_id, evidence) VALUES (?, ?, ?, ?)",
+            (visit_id, item_id, driver_id, DRIVER_EVIDENCE[driver_id]),
+        )
 
 
 def check_action(rng, visit_id, checked, status=None):

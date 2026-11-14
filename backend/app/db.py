@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS visits (
     language TEXT NOT NULL,
     rubric_json TEXT,                  -- {item_id: 'yes' | 'partly' | 'no'}
     typed_note TEXT,
+    probes_json TEXT,                  -- [{item_id, question, answer, source}]: answers to "why?" questions
     mentor_name TEXT,                  -- who visited: the logged-in mentor's name
     children_present INTEGER,          -- children in class that day
     grades_together TEXT,              -- JSON list of grades sitting together, e.g. [1, 2]
@@ -109,6 +110,23 @@ CREATE TABLE IF NOT EXISTS checklists (
     UNIQUE (state, version)
 );
 
+-- Why practices fall short, for the block officer. Claude buckets each weak item's reason into one of these
+-- when the packet is made (services/packet.py); new ones are added sparingly (controllers/drivers.py).
+CREATE TABLE IF NOT EXISTS drivers (
+    id TEXT PRIMARY KEY,               -- slug, e.g. 'materials_missing'
+    label TEXT NOT NULL,               -- English label; seeded ones also have translations in strings.js
+    seeded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS visit_drivers (
+    visit_id INTEGER NOT NULL REFERENCES visits(id),
+    item_id TEXT NOT NULL,             -- the checklist item rated partly/no
+    driver_id TEXT NOT NULL REFERENCES drivers(id),
+    evidence TEXT,                     -- the short phrase it was based on (mentor-only, never sent to the block)
+    PRIMARY KEY (visit_id, item_id)
+);
+
 CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,            -- random, sent by the app as 'Authorization: Bearer <token>'
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -137,6 +155,7 @@ ADDED_COLUMNS = [
     ("visits", "grades_together", "TEXT"),
     ("users", "state", "TEXT NOT NULL DEFAULT 'MH'"),
     ("visits", "checklist_id", "INTEGER"),
+    ("visits", "probes_json", "TEXT"),  # [{item_id, question, answer, source}] from the end-of-visit questions
 ]
 
 

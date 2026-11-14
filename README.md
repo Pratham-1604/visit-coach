@@ -32,7 +32,7 @@ Log in as `sachin`, open **ZP Primary School Wagholi**, and tap **Start visit** 
 1. **A visit with a typed note (Sunita Pawar).** Set *Children present* to `31` and tick Grades `1` and `2` as sitting together. Rate a few checklist items, and rate *Most children, including back rows and slower learners, get a turn* as **Yes**. Open **📝 Notes** and paste:
    > Paired reading from the last visit has started: most pairs read the day's lesson together for about 5 minutes. The back-row Grade 1 children mostly watched and did not get a turn. Number cards are on the wall but were not used; children counted on their fingers for subtraction. The teacher explained new words with examples from home. Four children had no textbook and shared.
 
-   **Expected:** **End visit** shows *Before you end the visit*, where Claude flags that the "back rows get a turn" tick disagrees with the note. After ending, the coaching packet is ready in about a minute: Marathi for the teacher, with English under each line. It builds on the earlier mentor's paired-reading action. **Approve and share** gives the WhatsApp message and its audio.
+   **Expected:** **End visit** shows *Before you end the visit*, where Claude flags that the "back rows get a turn" tick disagrees with the note. It also asks an optional *A quick why?* for each item rated Partly or No, with prefilled answers: the first two are open, the rest appear as a short list once you answer one. One tap each, or skip. After ending, the coaching packet is ready in about a minute: Marathi for the teacher, with English under each line. It builds on the earlier mentor's paired-reading action. **Approve and share** gives the WhatsApp message and its audio.
 
 2. **A note written in Marathi (Rahul Jadhav).** Paste:
    > मुलांनी मण्यांच्या माळेने दहाच्या गटात मोजणी केली. फळ्यावरील बेरजेची उदाहरणे शिक्षकांनी स्वतःच सोडवली; मुलांना स्वतः करून पाहण्याची संधी कमी मिळाली. पहिलीची काही मुले अंक तोंडपाठ म्हणत होती, पण वस्तू मोजताना अडखळत होती.
@@ -49,6 +49,8 @@ Log in as `sachin`, open **ZP Primary School Wagholi**, and tap **Start visit** 
 
 5. **A visit with no signal.** Open the app once while online, turn on airplane mode, then run a visit with taps and a note and end it.
    **Expected:** everything works offline, and the visit waits on the phone. When the phone is back online, it uploads without a tap and the packet follows.
+
+6. **Why practices fall short (block officer).** Log in as `officer`. Under the need areas, *What's behind the gaps* counts schools by reason, for example materials not available or teacher unsure of the method. Claude sorts each weak item's reason into one of a short list of drivers when the packet is made, reusing the existing ones, so the list stays short. Only counts are shown.
 
 ## Run it locally
 

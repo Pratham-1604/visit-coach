@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from app import config, db
 from app.services import asr, llm
 from app.controllers.checklists import items_for_visit
+from app.controllers.drivers import known_drivers, save_drivers, visit_drivers
 from app.controllers.history import previous_actions
 from app.services.packet import crp_notes_in, generate_packet
 
@@ -27,6 +28,15 @@ log = logging.getLogger(__name__)
 PENDING = ("queued", "transcribing", "generating")
 
 AUDIO_EXTENSIONS = {"audio/webm": "webm", "audio/mp4": "m4a", "audio/ogg": "ogg", "audio/wav": "wav"}
+
+
+class ProbeIn(BaseModel):
+    """One answered "why?" question from the end-of-visit sheet."""
+
+    item_id: str | None = Field(default=None, max_length=80)
+    question: str = Field(max_length=300)
+    answer: str = Field(max_length=500)
+    source: Literal["ai", "offline"] = "ai"
 
 
 class VisitIn(BaseModel):
@@ -43,6 +53,7 @@ class VisitIn(BaseModel):
     children_present: int | None = Field(default=None, ge=0, le=200)
     grades_together: list[int] = Field(default=[], max_length=8)
     checklist_id: int | None = None  # the state checklist version the phone used
+    probes: list[ProbeIn] = Field(default=[], max_length=20)  # the phone asks at most 2 per review; lenient so a sync never fails on it
 
 
 class PacketEdits(BaseModel):
@@ -76,8 +87,8 @@ def sync_visit(visit_in, notes):
 
     visit_id = db.execute(
         "INSERT INTO visits (client_id, school_id, teacher_id, subject, language, rubric_json,"
-        " typed_note, mentor_name, children_present, grades_together, checklist_id, observed_at, status)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')",
+        " typed_note, probes_json, mentor_name, children_present, grades_together, checklist_id, observed_at, status)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued')",
         (
             visit_in.client_id,
             visit_in.school_id,
@@ -86,6 +97,7 @@ def sync_visit(visit_in, notes):
             teacher["language"],
             json.dumps(visit_in.rubric),
             visit_in.typed_note.strip(),
+            json.dumps([p.model_dump() for p in visit_in.probes if p.answer.strip()], ensure_ascii=False),
             visit_in.mentor_name.strip() or None,
             visit_in.children_present,
             json.dumps(sorted(set(visit_in.grades_together))),
@@ -138,13 +150,16 @@ def process_visit(visit_id):
         texts = [note["transcript"] for note in notes]
         if visit["typed_note"]:
             texts.append(visit["typed_note"])
+        rubric = json.loads(visit["rubric_json"] or "{}")
         packet, usages = generate_packet(
             {
                 "language": visit["language"],
                 "grade": visit["grade"],
                 "subject": visit["subject"],
-                "rubric": json.loads(visit["rubric_json"] or "{}"),
+                "rubric": rubric,
                 "notes": texts,
+                "probes": json.loads(visit["probes_json"] or "[]"),
+                "known_drivers": known_drivers(),
                 "children_present": visit["children_present"],
                 "grades_together": json.loads(visit["grades_together"] or "[]"),
                 "previous_actions": previous_actions(visit["teacher_id"], visit_id),
@@ -152,6 +167,9 @@ def process_visit(visit_id):
             }
         )
         log.info("Packet for visit %s: %s", visit_id, usages)
+
+        # Drivers are for the block officer, not the teacher: keep them out of the packet.
+        save_drivers(visit_id, packet.pop("drivers", []), rubric)
 
         db.execute(
             "INSERT INTO packets (visit_id, original_json) VALUES (?, ?)"
@@ -227,7 +245,7 @@ def fail_interrupted():
 def get_visit(visit_id):
     visit = db.query_one(
         "SELECT v.id, v.client_id, v.school_id, v.teacher_id, v.subject, v.language, v.rubric_json,"
-        " v.typed_note, v.mentor_name, v.children_present, v.grades_together, v.checklist_id, v.observed_at,"
+        " v.typed_note, v.probes_json, v.mentor_name, v.children_present, v.grades_together, v.checklist_id, v.observed_at,"
         " v.status, v.error, v.created_at,"
         " t.name AS teacher_name, t.grade, s.name AS school_name"
         " FROM visits v JOIN teachers t ON t.id = v.teacher_id JOIN schools s ON s.id = v.school_id"
@@ -238,6 +256,8 @@ def get_visit(visit_id):
         raise HTTPException(status_code=404, detail="Visit not found")
     visit["rubric"] = json.loads(visit.pop("rubric_json") or "{}")
     visit["grades_together"] = json.loads(visit["grades_together"] or "[]")
+    visit["probes"] = json.loads(visit.pop("probes_json") or "[]")
+    visit["drivers"] = visit_drivers(visit_id)
     visit["notes"] = db.query(
         "SELECT id, transcript FROM voice_notes WHERE visit_id = ? ORDER BY id", (visit_id,)
     )

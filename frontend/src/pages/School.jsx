@@ -130,6 +130,7 @@ function CoachingHistory({ history, language, rubric }) {
                 {formatDate(entry.date)} · {entry.mentor_name || t('history.no_mentor')}
               </p>
               {focus(entry) && <p className="font-medium">{focus(entry)}</p>}
+              {entry.focus_reason && <p className="text-xs text-violet-800">{t('probe.why', { answer: entry.focus_reason })}</p>}
               {entry.follow_up && (
                 <p lang={language} className="text-slate-700">
                   {entry.follow_up}
@@ -212,6 +213,9 @@ function FollowUp({ followUp, teacher, language, answer }) {
           <p lang={language} className="mt-1 text-slate-600">
             {t('followup.how', { check: followUp.follow_up_check })}
           </p>
+        )}
+        {followUp.reason && (
+          <p className="mt-1 text-violet-800">{t('followup.reason', { reason: followUp.reason })}</p>
         )}
         {showEnglish && followUp.follow_up_check_en && (
           <p lang="en" className="text-xs text-slate-500">

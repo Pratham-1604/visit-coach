@@ -29,3 +29,10 @@ const CRP_NOTE = /\[\s*(CRP|mentor)\b|\bCRP\s*:/i
 export function hasCrpNote(text) {
   return CRP_NOTE.test(text ?? '')
 }
+
+// A gap driver's name: seeded drivers are translated (driver.<id>); ones Claude added later keep their English label.
+export function driverLabel(t, driver) {
+  const key = `driver.${driver.driver_id}`
+  const translated = t(key)
+  return translated === key ? driver.label : translated
+}

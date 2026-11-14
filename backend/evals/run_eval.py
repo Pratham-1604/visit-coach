@@ -17,6 +17,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field
 
 from app.services import llm
+from app.controllers.drivers import SEEDED as SEEDED_DRIVERS
 from app.services.packet import LANGUAGES, crp_notes_in, generate_packet
 
 HERE = Path(__file__).resolve().parent
@@ -48,8 +49,8 @@ government primary schools, after a CRP observed a Grade 1-3 lesson. Grade stric
 would show it to an expert teacher educator without changes. Judge only what is in front of you."""
 
 
-# Optional per case: class context and coaching history (multi-grade cases).
-CONTEXT_KEYS = ("children_present", "grades_together", "previous_actions")
+# Optional per case: class context, coaching history (multi-grade cases), answers to end-of-visit "why?" questions.
+CONTEXT_KEYS = ("children_present", "grades_together", "previous_actions", "probes")
 
 
 def judge(case, packet):
@@ -79,6 +80,7 @@ def cost(usages):
 
 def run_case(case):
     visit = {key: case[key] for key in ("language", "grade", "subject", "rubric", "notes", *CONTEXT_KEYS) if key in case}
+    visit["known_drivers"] = dict(SEEDED_DRIVERS)
     started = time.monotonic()
     try:
         packet, usages = generate_packet(visit)
@@ -95,6 +97,8 @@ def run_case(case):
         "crp_notes_left": crp_notes_in(packet),
         "retries": len(usages) - 1,
         "sources": len(packet["grounded_in"]),
+        # Drivers should reuse the known list; "new" is allowed but should be rare.
+        "drivers": [d["driver_id"] for d in packet.get("drivers", [])],
         "seconds": seconds,
         "cost_usd": round(cost([*usages, judge_usage]), 4),
         "grades": grades,

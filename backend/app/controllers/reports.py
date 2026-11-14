@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from app import db
 from app.controllers.checklists import items_for_visit
+from app.controllers.drivers import probe_lines
 from app.controllers.history import previous_actions
 from app.services import llm, report
 
@@ -54,13 +55,16 @@ def write_report(visit_id, report_in):
     ) if note["transcript"]]
     if visit["typed_note"]:
         notes.append(visit["typed_note"])
+    items = items_for_visit(visit)
+    probes = json.loads(db.query_one("SELECT probes_json FROM visits WHERE id = ?", (visit_id,))["probes_json"] or "[]")
+    notes += probe_lines(probes, items)  # the mentor's answers to the "why?" questions
     packet = db.query_one("SELECT original_json, edited_json FROM packets WHERE visit_id = ?", (visit_id,))
     follow_up = json.loads(packet["edited_json"] or packet["original_json"]).get("follow_up") if packet else None
 
     try:
         written = report.write_report(
             visit,
-            items_for_visit(visit),
+            items,
             visit["rubric"],
             notes,
             follow_up,
